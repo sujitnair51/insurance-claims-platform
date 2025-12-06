@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prisma-migrate
+  namespace: insurance-platform
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      serviceAccountName: claims-sa
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: us-central1-docker.pkg.dev/sn-insurance-platform/claims-repo/claims-service:v5
+          command: ["npx", "prisma", "migrate", "deploy"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: claims-secrets
+                  key: DATABASE_URL
+
+        # Cloud SQL Proxy Sidecar (required)
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.11.4
+          args:
+            - "--port=5432"
+            - "--address=0.0.0.0"
+            - "--structured-logs"
+            - "sn-insurance-platform:us-central1:claims-postgres"
+          securityContext:
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"

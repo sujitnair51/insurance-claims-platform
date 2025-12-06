@@ -63,6 +63,7 @@ COPY --from=build /usr/src/app/dist ./dist
 
 # Copy Prisma schema (sometimes needed for migrations or runtime errors)
 COPY prisma ./prisma
+COPY prisma.config.ts ./
 
 # Expose port
 EXPOSE 3000
