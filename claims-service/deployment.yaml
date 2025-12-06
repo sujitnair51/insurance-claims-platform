@@ -1,112 +1,25 @@
-########################################
-# 1. Namespace
-########################################
+###########################################
+# NAMESPACE
+###########################################
 apiVersion: v1
 kind: Namespace
 metadata:
   name: insurance-platform
 ---
-########################################
-# 2. Postgres Secret (password)
-########################################
+###########################################
+# SERVICE ACCOUNT (Workload Identity)
+###########################################
 apiVersion: v1
-kind: Secret
+kind: ServiceAccount
 metadata:
-  name: postgres-secret
+  name: claims-sa
   namespace: insurance-platform
-type: Opaque
-data:
-  POSTGRES_PASSWORD: cG9zdGdyZXM=   # "postgres" base64 encoded
+  annotations:
+    iam.gke.io/gcp-service-account: claims-gsa@Ysn-insurance-platform.iam.gserviceaccount.com
 ---
-########################################
-# 3. Postgres ConfigMap
-########################################
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: postgres-config
-  namespace: insurance-platform
-data:
-  POSTGRES_DB: "claimsdb"
-  POSTGRES_USER: "postgres"
----
-########################################
-# 4. Persistent Volume Claim for Postgres
-########################################
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: postgres-pvc
-  namespace: insurance-platform
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 2Gi
----
-########################################
-# 5. PostgreSQL Deployment (StatefulSet is ideal, but Deployment works too)
-########################################
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: postgres
-  namespace: insurance-platform
-spec:
-  serviceName: postgres
-  replicas: 1
-  selector:
-    matchLabels:
-      app: postgres
-  template:
-    metadata:
-      labels:
-        app: postgres
-    spec:
-      containers:
-        - name: postgres
-          image: postgres:15
-          ports:
-            - containerPort: 5432
-          envFrom:
-            - configMapRef:
-                name: postgres-config
-            - secretRef:
-                name: postgres-secret
-          env:
-            - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
-          volumeMounts:
-            - name: postgres-data
-              mountPath: /var/lib/postgresql/data
-  volumeClaimTemplates:
-    - metadata:
-        name: postgres-data
-      spec:
-        accessModes: [ "ReadWriteOnce" ]
-        resources:
-          requests:
-            storage: 2Gi
----
-########################################
-# 6. Postgres Service
-########################################
-apiVersion: v1
-kind: Service
-metadata:
-  name: postgres
-  namespace: insurance-platform
-spec:
-  type: ClusterIP
-  ports:
-    - port: 5432
-  selector:
-    app: postgres
----
-########################################
-# 7. Claims Service ConfigMap
-########################################
+###########################################
+# CONFIGMAP (non-sensitive)
+###########################################
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -116,22 +29,22 @@ data:
   NODE_ENV: "production"
   PORT: "3000"
 ---
-########################################
-# 8. Claims Service Secrets (Prisma/PostgreSQL URL)
-########################################
+###########################################
+# SECRET (DATABASE_URL only)
+###########################################
 apiVersion: v1
 kind: Secret
 metadata:
   name: claims-secrets
   namespace: insurance-platform
 type: Opaque
-data:
-  DATABASE_URL: cG9zdGdyZXNxbDovL3Bvc3RncmVzOnBvc3RncmVzQHBvc3RncmVzOjU0MzIvY2xhaW1zZGI/c2NoZW1hPXB1YmxpYw==
-  # "postgresql://postgres:postgres@postgres:5432/claimsdb?schema=public"
+stringData:
+  # Cloud SQL is accessed through Cloud SQL Proxy on localhost
+  DATABASE_URL: cG9zdGdyZXNxbDovL3Bvc3RncmVzOnBvc3RncmVzQGxvY2FsaG9zdDo1NDMyL2NsYWltc2RiP3NjaGVtYT1wdWJsaWM=
 ---
-########################################
-# 9. Claims Service Deployment
-########################################
+###########################################
+# DEPLOYMENT (Claims Service + Cloud SQL Proxy)
+###########################################
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -139,6 +52,7 @@ metadata:
   namespace: insurance-platform
 spec:
   replicas: 2
+  revisionHistoryLimit: 5
   selector:
     matchLabels:
       app: claims-service
@@ -147,32 +61,84 @@ spec:
       labels:
         app: claims-service
     spec:
+      serviceAccountName: claims-sa
+
       containers:
+        #############################################################
+        # 1. CLAIMS SERVICE CONTAINER (NestJS + Prisma)
+        #############################################################
         - name: claims-service
           image: us-central1-docker.pkg.dev/sn-insurance-platform/claims-repo/claims-service:v3
-          ports:
-            - containerPort: 3000
+          imagePullPolicy: IfNotPresent
+
           envFrom:
             - configMapRef:
                 name: claims-config
             - secretRef:
                 name: claims-secrets
+
+          ports:
+            - name: http
+              containerPort: 3000
+
           readinessProbe:
             httpGet:
               path: /health/ready
-              port: 3000
+              port: http
             initialDelaySeconds: 10
             periodSeconds: 5
+            failureThreshold: 3
+
           livenessProbe:
             httpGet:
               path: /health/live
-              port: 3000
+              port: http
             initialDelaySeconds: 20
             periodSeconds: 10
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+
+        #############################################################
+        # 2. CLOUD SQL AUTH PROXY SIDECAR (Secure DB Connection)
+        #############################################################
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.11.4
+          args:
+            - "--port=5432"
+            - "--address=0.0.0.0"
+            - "--structured-logs"
+            # Replace with your INSTANCE CONNECTION NAME
+            - "sn-insurance-platform:us-central1:claims-postgres"
+
+          securityContext:
+            runAsNonRoot: true
+
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+
+      restartPolicy: Always
 ---
-########################################
-# 10. Claims Service - ClusterIP
-########################################
+###########################################
+# SERVICE (External Load Balancer)
+###########################################
 apiVersion: v1
 kind: Service
 metadata:
@@ -182,29 +148,8 @@ spec:
   selector:
     app: claims-service
   ports:
-    - port: 8081
+    - name: http
+      port: 80
       targetPort: 3000
       protocol: TCP
   type: LoadBalancer
----
-########################################
-# 11. Optional Ingress (Minikube)
-########################################
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: claims-ingress
-  namespace: insurance-platform
-spec:
-  ingressClassName: nginx
-  rules:
-    # - host: claims.local
-    - http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: claims-service
-                port:
-                  number: 8081
