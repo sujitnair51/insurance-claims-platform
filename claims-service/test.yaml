@@ -1,0 +1,30 @@
+openapi: 3.0.4
+info:
+  title: API_ID optional-string
+  description: Get the name of an airport from its three-letter IATA code
+  version: 1.0.0
+x-google-api-management:
+  backend:
+    BACKEND_NAME
+      address: https://BACKEND_URL/airportNameGET
+      pathTranslation: APPEND_PATH_TO_ADDRESS
+      protocol: "http/1.1"
+x-google-backend: BACKEND_NAME
+paths:
+  /airportName:
+    get:
+      summary: Get the airport name for a given IATA code
+      operationId: airportName
+      responses:
+        '200':
+          description: A successful response
+          content:
+            application/json:
+              schema:
+                type: string
+      parameters:
+        - name: iataCode
+          in: query
+          required: true
+          schema:
+            type: string

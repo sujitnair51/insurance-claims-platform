@@ -1,75 +1,74 @@
-############################
-# 1. BASE DEPS (cached)
-############################
-FROM node:20-alpine AS base
+###############################################
+# 1. INSTALL DEPS (dev + prod)
+###############################################
+FROM node:20-alpine AS deps
 WORKDIR /usr/src/app
 
-# Install OS dependencies
-RUN apk add --no-cache libc6-compat openssl
+RUN apk add --no-cache openssl libc6-compat
 
-# Copy dependency files only (for Docker layer caching)
 COPY package*.json ./
+RUN npm ci  # devDependencies required for prisma generate
 
-############################
-# 2. BUILD DEPS (dev deps needed)
-############################
-FROM base AS deps
-WORKDIR /usr/src/app
+# Add this line BEFORE copying schema/config
+ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummydb?schema=public"
 
-# Install all dependencies including devDependencies
-RUN npm ci
-
-############################
-# 3. BUILD STAGE (compile TS → JS)
-############################
-FROM deps AS build
-WORKDIR /usr/src/app
-
-# Copy full project source
-COPY . .
-
-# Generate Prisma client
-RUN npx prisma generate
-
-# Build NestJS (uses tsc instead of nest CLI for reliability)
-RUN npx tsc -p tsconfig.build.json
-
-############################
-# 4. PRODUCTION INSTALL (no dev deps)
-############################
-FROM base AS prod-deps
-WORKDIR /usr/src/app
-
-# Install ONLY production dependencies
-RUN npm ci --omit=dev
-
-############################
-# 5. RUNTIME IMAGE
-############################
-FROM node:20-alpine AS runner
-WORKDIR /usr/src/app
-
-# Ensure a clean runtime environment
-RUN apk add --no-cache openssl
-
-# Create non-root user
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
-
-# Copy production deps
-COPY --from=prod-deps /usr/src/app/node_modules ./node_modules
-
-# Copy compiled dist files
-COPY --from=build /usr/src/app/dist ./dist
-
-# Copy Prisma schema (sometimes needed for migrations or runtime errors)
+# Copy Prisma schema/config
 COPY prisma ./prisma
 COPY prisma.config.ts ./
 
-# Expose port
-EXPOSE 3000
+# Generate Prisma Client (custom output: app/generated/prisma)
+RUN npx prisma generate
 
-# Change user for security
+
+###############################################
+# 2. BUILD NESTJS (compile TS)
+###############################################
+FROM deps AS build
+WORKDIR /usr/src/app
+
+COPY . .
+
+RUN npx tsc -p tsconfig.build.json
+
+
+
+###############################################
+# 3. INSTALL PROD DEPS ONLY
+###############################################
+FROM node:20-alpine AS prod-deps
+WORKDIR /usr/src/app
+
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+
+
+###############################################
+# 4. FINAL RUNTIME IMAGE
+###############################################
+FROM node:20-alpine AS runner
+WORKDIR /usr/src/app
+
+RUN apk add --no-cache openssl
+
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+
+# 1. Copy production dependencies
+COPY --from=prod-deps /usr/src/app/node_modules ./node_modules
+
+# 2. Copy Prisma Client (custom output directory)
+COPY --from=deps /usr/src/app/app ./app
+
+# Prisma Client in dist/app/ (NEEDED FOR RUNTIME RESOLUTION)
+COPY --from=deps /usr/src/app/app ./dist/app
+
+# 3. Copy compiled NestJS dist output
+COPY --from=build /usr/src/app/dist ./dist
+
+# 4. Copy prisma folder if needed
+COPY prisma ./prisma
+
 USER appuser
 
-# Startup command
+EXPOSE 3000
 CMD ["node", "dist/src/main.js"]

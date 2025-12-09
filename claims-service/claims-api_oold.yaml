@@ -1,0 +1,25 @@
+openapi: 3.0.0
+info:
+  title: Claims API
+  version: 1.0.0
+x-google-api-management:
+  backend:
+    claims-backend:
+      address: https://34.8.112.52
+x-google-backend: claims-backend
+paths:
+  /api/v1/claims:
+    get:
+      operationId: getClaims
+      summary: Get all claims
+      responses:
+        '200':
+          description: Success
+
+  /health/ready:
+    get:
+      operationId: readinessCheck
+      summary: Readiness probe
+      responses:
+        '200':
+          description: OK
