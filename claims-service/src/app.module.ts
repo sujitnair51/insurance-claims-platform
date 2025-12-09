@@ -7,6 +7,7 @@ import { PrismaService } from './prisma/prisma.service';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
 import { HealthModule } from './health/health.module';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
   imports: [
@@ -33,7 +34,8 @@ import { HealthModule } from './health/health.module';
     },
   }),
   ClaimsModule,
-  HealthModule
+  HealthModule,
+  AuthModule
 ],
   controllers: [AppController],
   providers: [AppService, PrismaService],

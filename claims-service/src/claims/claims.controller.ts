@@ -1,9 +1,11 @@
-import { Body, Controller, Param, Post, Get } from '@nestjs/common';
+import { Body, Controller, Param, Post, Get, UseGuards } from '@nestjs/common';
 import { ClaimsService } from './claims.service';
 import { CreateClaimDto } from './dto/create-claim.dto';
 import { Logger } from 'nestjs-pino';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 
 @Controller('api/v1/claims')
+@UseGuards(JwtAuthGuard)
 export class ClaimsController {
     constructor(
                 private readonly claimsService: ClaimsService, 

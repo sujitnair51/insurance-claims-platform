@@ -15,7 +15,7 @@ metadata:
   name: claims-sa
   namespace: insurance-platform
   annotations:
-    iam.gke.io/gcp-service-account: claims-gsa@Ysn-insurance-platform.iam.gserviceaccount.com
+    iam.gke.io/gcp-service-account: claims-gsa@sn-insurance-platform.iam.gserviceaccount.com
 ---
 ###########################################
 # CONFIGMAP (non-sensitive)
@@ -40,7 +40,7 @@ metadata:
 type: Opaque
 stringData:
   # Cloud SQL is accessed through Cloud SQL Proxy on localhost
-  DATABASE_URL: cG9zdGdyZXNxbDovL3Bvc3RncmVzOnBvc3RncmVzQGxvY2FsaG9zdDo1NDMyL2NsYWltc2RiP3NjaGVtYT1wdWJsaWM=
+  DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/claimsdb?schema=public"
 ---
 ###########################################
 # DEPLOYMENT (Claims Service + Cloud SQL Proxy)
@@ -68,7 +68,7 @@ spec:
         # 1. CLAIMS SERVICE CONTAINER (NestJS + Prisma)
         #############################################################
         - name: claims-service
-          image: us-central1-docker.pkg.dev/sn-insurance-platform/claims-repo/claims-service:v3
+          image: us-central1-docker.pkg.dev/sn-insurance-platform/claims-repo/claims-service:v18
           imagePullPolicy: IfNotPresent
 
           envFrom:
@@ -76,6 +76,8 @@ spec:
                 name: claims-config
             - secretRef:
                 name: claims-secrets
+            - secretRef:
+                name: claims-auth-secret
 
           ports:
             - name: http
@@ -135,21 +137,3 @@ spec:
               memory: "256Mi"
 
       restartPolicy: Always
----
-###########################################
-# SERVICE (External Load Balancer)
-###########################################
-apiVersion: v1
-kind: Service
-metadata:
-  name: claims-service
-  namespace: insurance-platform
-spec:
-  selector:
-    app: claims-service
-  ports:
-    - name: http
-      port: 80
-      targetPort: 3000
-      protocol: TCP
-  type: LoadBalancer

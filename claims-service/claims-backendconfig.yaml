@@ -1,0 +1,9 @@
+# claims-backendconfig.yaml
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: claims-backendconfig
+  namespace: insurance-platform
+spec:
+  securityPolicy:
+    name: claims-armor    # this must match the Cloud Armor policy name
