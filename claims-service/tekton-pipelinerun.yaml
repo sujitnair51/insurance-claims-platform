@@ -1,0 +1,36 @@
+# tekton-pipelinerun.yaml
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: claims-build-run
+  namespace: cicd
+spec:
+  taskRunTemplate:
+    serviceAccountName: tekton-sa
+
+  pipelineSpec:
+    params:
+      - name: IMAGE_URL
+      - name: GIT_URL
+      - name: GIT_REV
+    tasks:
+      - name: build
+        taskRef:
+          name: build-and-push-claims
+        params:
+          - name: IMAGE_URL
+            value: "$(params.IMAGE_URL)"
+          - name: GIT_URL
+            value: "$(params.GIT_URL)"
+          - name: GIT_REV
+            value: "$(params.GIT_REV)"
+
+  params:
+    - name: IMAGE_URL
+      value: "us-central1-docker.pkg.dev/sn-insurance-platform/claims-repo/claims-service:latest"
+    - name: GIT_URL
+      value: "https://github.com/sujitnair51/insurance-claims-platform.git"
+    - name: GIT_REV
+      value: "main"
+    - name: CONTEXT_DIR
+      value: "claims-service"
