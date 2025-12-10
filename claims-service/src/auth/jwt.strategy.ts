@@ -21,7 +21,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       cache: true,
       rateLimit: true,
       jwksRequestsPerMinute: 10,
-      strictSsl: false,   // <--- WORKS HERE
+      // strictSsl: false,   // <--- WORKS HERE // it fails in tekton pipeline build // have to look for a better fix
     });
 
     const getKey = (header, callback) => {

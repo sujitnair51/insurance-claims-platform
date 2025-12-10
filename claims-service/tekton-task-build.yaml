@@ -1,0 +1,35 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: build-and-push-claims
+  namespace: cicd
+spec:
+  params:
+    - name: IMAGE_URL
+      type: string
+    - name: GIT_URL
+      type: string
+    - name: GIT_REV
+      type: string
+      default: main
+    - name: CONTEXT_DIR
+      type: string
+      default: claims-service
+
+  steps:
+    - name: clone
+      image: alpine/git
+      # workingDir: /workspace/source
+      script: |
+        git config --global --add safe.directory /workspace/source
+        git clone $(params.GIT_URL) /workspace/source
+        cd /workspace/source
+        git checkout $(params.GIT_REV)
+
+    - name: build-and-push
+      image: gcr.io/kaniko-project/executor:latest
+      workingDir: /workspace/source
+      args:
+        - --destination=$(params.IMAGE_URL)
+        - --context=/workspace/source/$(params.CONTEXT_DIR)
+        - --dockerfile=/workspace/source/$(params.CONTEXT_DIR)/Dockerfile
